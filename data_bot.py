@@ -75,7 +75,7 @@ def send_telegram(msg: str):
     if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
         return
     try:
-        url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
+        url = "https://api.telegram.org/bot" + TELEGRAM_TOKEN + "/sendMessage"
         data = urllib.parse.urlencode({"chat_id": TELEGRAM_CHAT_ID, "text": msg}).encode("utf-8")
         req = urllib.request.Request(url, data=data, method="POST")
         with urllib.request.urlopen(req, timeout=8) as resp:
@@ -139,7 +139,7 @@ def get_session_tag(now_utc: datetime) -> str:
 
 
 def fetch_spot_klines_1m(limit: int = 70):
-    url = f"https://api.binance.com/api/v3/klines?symbol={SYMBOL_BINANCE_SPOT}&interval=1m&limit={limit}"
+    url = "https://api.binance.com/api/v3/klines?symbol=" + SYMBOL_BINANCE_SPOT + "&interval=1m&limit=" + str(limit)
     raw = http_get_json(url)
     candles = []
     for k in raw:
@@ -160,8 +160,8 @@ def fetch_spot_klines_1m(limit: int = 70):
 
 
 def fetch_orderbook_and_trades():
-    depth = http_get_json(f"https://api.binance.com/api/v3/depth?symbol={SYMBOL_BINANCE_SPOT}&limit=20")
-    trades = http_get_json(f"https://api.binance.com/api/v3/trades?symbol={SYMBOL_BINANCE_SPOT}&limit=200")
+    depth = http_get_json("https://api.binance.com/api/v3/depth?symbol=" + SYMBOL_BINANCE_SPOT + "&limit=20")
+    trades = http_get_json("https://api.binance.com/api/v3/trades?symbol=" + SYMBOL_BINANCE_SPOT + "&limit=200")
 
     bids = [(float(p), float(q)) for p, q in depth.get("bids", [])]
     asks = [(float(p), float(q)) for p, q in depth.get("asks", [])]
@@ -189,7 +189,7 @@ def fetch_orderbook_and_trades():
     delta_turnover_24h = 0.0
 
     try:
-        dt_res = http_get_json(f"https://api.india.delta.exchange/v2/tickers/{SYMBOL_DELTA}")
+        dt_res = http_get_json("https://api.india.delta.exchange/v2/tickers/" + SYMBOL_DELTA)
         res_obj = dt_res.get("result", {})
         if res_obj.get("mark_price"):
             mark_px = float(res_obj["mark_price"])
@@ -238,9 +238,9 @@ def evaluate_book_guard(snapshots: list, latest_book: dict):
     spread_bps = ((best_ask - best_bid) / mid) * 10_000.0
 
     if spread_bps > MAX_SPREAD_BPS:
-        return False, f"WIDE_SPREAD_{spread_bps:.1f}bps", bid_depth, ask_depth, total_depth, imbalance, spread_bps
+        return False, "WIDE_SPREAD_" + str(round(spread_bps, 1)) + "bps", bid_depth, ask_depth, total_depth, imbalance, spread_bps
     if total_depth < MIN_TOP20_DEPTH_USD:
-        return False, f"THIN_BOOK_{total_depth:.0f}", bid_depth, ask_depth, total_depth, imbalance, spread_bps
+        return False, "THIN_BOOK_" + str(int(total_depth)), bid_depth, ask_depth, total_depth, imbalance, spread_bps
 
     if len(snapshots) >= 2:
         prev = snapshots[-2]
@@ -333,9 +333,8 @@ def run_loop():
         "entry_imbalance", "entry_spread_bps", "entry_depth_usd",
     ]
 
-    send_telegram(
-        f"Full Data Collector started | Mode: {'LIVE' if LIVE_TRADING else 'DATA/PAPER'} | Equity: ₹{state['equity_inr']:.0f}"
-    )
+    mode_label = "LIVE" if LIVE_TRADING else "DATA/PAPER"
+    send_telegram("Full Data Collector started | Mode: " + mode_label + " | Equity: Rs." + str(int(state["equity_inr"])))
 
     while True:
         try:
@@ -438,13 +437,18 @@ def run_loop():
                     )
 
                     win_pct = (state["wins_count"] / max(state["trades_count"], 1)) * 100.0
-                    send_telegram(
-                        f"EXIT ({exit_reason}) | {'LONG' if side == 1 else 'SHORT'}\n"
-                        f"Entry: ${entry_px:.2f} -> Exit: ${exit_px:.2f} | Hold: {hold_min:.0f}m\n"
-                        f"Fav/Adv: +{max_fav_pct_val:.2f}% / -{max_adv_pct_val:.2f}%\n"
-                        f"Result: {raw_r:+.2f}R ({pnl_inr:+.0f} ₹) | Equity: ₹{state['equity_inr']:.0f}\n"
-                        f"Stats: {state['trades_count']} Trades | Win%: {win_pct:.1f}% | Cum R: {state['cum_r']:+.2f}R"
+                    side_txt = "LONG" if side == 1 else "SHORT"
+                    exit_msg = (
+                        "EXIT (" + exit_reason + ") | " + side_txt + "\n"
+                        + "Entry: $" + str(round(entry_px, 2)) + " -> Exit: $" + str(round(exit_px, 2))
+                        + " | Hold: " + str(int(hold_min)) + "m\n"
+                        + "Fav/Adv: +" + str(round(max_fav_pct_val, 2)) + "% / -" + str(round(max_adv_pct_val, 2)) + "%\n"
+                        + "Result: " + str(round(raw_r, 2)) + "R (" + str(int(pnl_inr)) + " INR)"
+                        + " | Equity: " + str(int(state["equity_inr"])) + " INR\n"
+                        + "Trades: " + str(state["trades_count"]) + " | Win%: " + str(round(win_pct, 1))
+                        + "% | Cum R: " + str(round(state["cum_r"], 2)) + "R"
                     )
+                    send_telegram(exit_msg)
                     state["open_trade"] = None
                 save_state(state)
 
@@ -481,10 +485,7 @@ def run_loop():
                             }
                             save_state(state)
                             action_taken = "ENTERED_PAPER"
-                            send_telegram(
-                                f"{'🟢 LONG' if sig == 1 else '🔴 SHORT'} | {now_ist_str} [{session_tag}]\n"
-                                f"Reason: {pillars}/4 | CVD ${cvd_15m:,.0f} | Burst {vol_burst:.1f}x | OI {book['oi_pct']:+.2f}%\n"
-                                f"Book: ${depth_usd:,.0f} | Imb {imbalance:+.2f} | Sprd {spread_bps:.1f}bps\n"
-                                f"Entry: ${curr_px:.2f} (Mark: ${book['mark_px']:.2f})\n"
-                                f"SL: ${sl_px:.2f} (1.00%) | Trail: {TRAIL_GAP_PCT*100:.2f}%\n"
-                                f"Sizing: Risk ₹{risk_inr:.0f} -> Pos 
+                            side_badge = "LONG" if sig == 1 else "SHORT"
+                            entry_msg = (
+                                side_badge + " | " + now_ist_str + " [" + session_tag + "]\n"
+                              
