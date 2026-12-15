@@ -17,8 +17,8 @@ MAX_HOLD_MINUTES = 480
 TICK_LOG_EVERY_N_POLLS = 1
 
 # Risk & Exit Tuning (Baseline-friendly + full excursion capture)
-INIT_SL_PCT = 0.0100      # 1.00%
-TRAIL_GAP_PCT = 0.0125    # 1.25% wide trail
+INIT_SL_PCT = 0.0100
+TRAIL_GAP_PCT = 0.0125
 RISK_PER_TRADE_PCT = 0.020
 DEFAULT_LEVERAGE = 2.0
 
@@ -54,11 +54,7 @@ class HealthHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
-        payload = {
-            "status": "ok",
-            "live_trading": LIVE_TRADING,
-            "ts_utc": datetime.now(timezone.utc).isoformat(),
-        }
+        payload = {"status": "ok", "live_trading": LIVE_TRADING, "ts_utc": datetime.now(timezone.utc).isoformat()}
         self.wfile.write(json.dumps(payload).encode("utf-8"))
 
     def log_message(self, format, *args):
@@ -116,13 +112,7 @@ def load_state() -> dict:
                 return json.load(f)
         except Exception:
             pass
-    return {
-        "equity_inr": 10000.0,
-        "trades_count": 0,
-        "wins_count": 0,
-        "cum_r": 0.0,
-        "open_trade": None,
-    }
+    return {"equity_inr": 10000.0, "trades_count": 0, "wins_count": 0, "cum_r": 0.0, "open_trade": None}
 
 
 def get_session_tag(now_utc: datetime) -> str:
@@ -147,15 +137,7 @@ def fetch_spot_klines_1m(limit: int = 70):
         rng = max(h - l, 1e-9)
         pos = ((c - l) / rng) * 2.0 - 1.0
         delta_usd = v * c * pos
-        candles.append({
-            "open_time": int(k[0]),
-            "open": o,
-            "high": h,
-            "low": l,
-            "close": c,
-            "volume": v,
-            "delta_usd": delta_usd,
-        })
+        candles.append({"open_time": int(k[0]), "open": o, "high": h, "low": l, "close": c, "volume": v, "delta_usd": delta_usd})
     return candles
 
 
@@ -250,12 +232,7 @@ def evaluate_book_guard(snapshots: list, latest_book: dict):
             top_px, top_qty = max(prev_asks, key=lambda x: x[1])
             wall_usd = top_px * top_qty
             curr_qty = next((q for p, q in asks[:15] if abs(p - top_px) < 1e-6), 0.0)
-            if (
-                wall_usd > total_depth * 0.20
-                and curr_qty < top_qty * SPOOF_PULL_RATIO
-                and latest_book["recent_trades_usd"] < wall_usd * SPOOF_PULL_RATIO
-                and dt_sec < MIN_WALL_HOLD_SEC
-            ):
+            if wall_usd > total_depth * 0.20 and curr_qty < top_qty * SPOOF_PULL_RATIO and latest_book["recent_trades_usd"] < wall_usd * SPOOF_PULL_RATIO and dt_sec < MIN_WALL_HOLD_SEC:
                 return False, "POSSIBLE_SPOOF_PULL", bid_depth, ask_depth, total_depth, imbalance, spread_bps
 
     return True, "BOOK_OK", bid_depth, ask_depth, total_depth, imbalance, spread_bps
@@ -317,21 +294,8 @@ def run_loop():
     last_candle_ts = None
     poll_idx = 0
 
-    signal_fields = [
-        "ts_ist", "ts_utc", "session", "side", "pillars",
-        "price", "mark_px", "cvd_15m", "vol_burst", "oi_pct", "funding_rate",
-        "taker_delta_usd", "vwap_dist_pct", "hi60_dist_pct", "lo60_dist_pct",
-        "book_ok", "book_reason", "bid_depth_20_usd", "ask_depth_20_usd",
-        "total_depth_20_usd", "book_imbalance", "spread_bps", "action_taken",
-    ]
-    trade_fields = [
-        "entry_ist", "exit_ist", "session", "side", "pillars",
-        "entry_px", "exit_px", "hold_min",
-        "max_favor_pct", "max_adverse_pct", "max_favor_r", "max_adverse_r",
-        "r_multiple", "pnl_inr", "equity_inr", "exit_reason",
-        "entry_cvd_15m", "entry_vol_burst", "entry_oi_pct",
-        "entry_imbalance", "entry_spread_bps", "entry_depth_usd",
-    ]
+    signal_fields = ["ts_ist", "ts_utc", "session", "side", "pillars", "price", "mark_px", "cvd_15m", "vol_burst", "oi_pct", "funding_rate", "taker_delta_usd", "vwap_dist_pct", "hi60_dist_pct", "lo60_dist_pct", "book_ok", "book_reason", "bid_depth_20_usd", "ask_depth_20_usd", "total_depth_20_usd", "book_imbalance", "spread_bps", "action_taken"]
+    trade_fields = ["entry_ist", "exit_ist", "session", "side", "pillars", "entry_px", "exit_px", "hold_min", "max_favor_pct", "max_adverse_pct", "max_favor_r", "max_adverse_r", "r_multiple", "pnl_inr", "equity_inr", "exit_reason", "entry_cvd_15m", "entry_vol_burst", "entry_oi_pct", "entry_imbalance", "entry_spread_bps", "entry_depth_usd"]
 
     mode_label = "LIVE" if LIVE_TRADING else "DATA/PAPER"
     send_telegram("Full Data Collector started | Mode: " + mode_label + " | Equity: Rs." + str(int(state["equity_inr"])))
@@ -350,9 +314,7 @@ def run_loop():
             book_snapshots.append(book)
             book_snapshots = book_snapshots[-12:]
 
-            book_ok, book_reason, bid_d, ask_d, depth_usd, imbalance, spread_bps = evaluate_book_guard(
-                book_snapshots, book
-            )
+            book_ok, book_reason, bid_d, ask_d, depth_usd, imbalance, spread_bps = evaluate_book_guard(book_snapshots, book)
             curr_px = candles[-1]["close"]
 
             pos = state.get("open_trade")
@@ -407,47 +369,20 @@ def run_loop():
                     max_fav_pct_val = pos["max_favor_pct"] * 100.0
                     max_adv_pct_val = pos["max_adverse_pct"] * 100.0
 
-                    append_csv(
-                        TRADES_CSV,
-                        trade_fields,
-                        {
-                            "entry_ist": pos["entry_ist"],
-                            "exit_ist": now_ist_str,
-                            "session": pos.get("session", session_tag),
-                            "side": "LONG" if side == 1 else "SHORT",
-                            "pillars": pos["pillars"],
-                            "entry_px": round(entry_px, 2),
-                            "exit_px": round(exit_px, 2),
-                            "hold_min": round(hold_min, 1),
-                            "max_favor_pct": round(max_fav_pct_val, 3),
-                            "max_adverse_pct": round(max_adv_pct_val, 3),
-                            "max_favor_r": round(pos["max_favor_pct"] / INIT_SL_PCT, 2),
-                            "max_adverse_r": round(-(pos["max_adverse_pct"] / INIT_SL_PCT), 2),
-                            "r_multiple": round(raw_r, 2),
-                            "pnl_inr": round(pnl_inr, 1),
-                            "equity_inr": round(state["equity_inr"], 1),
-                            "exit_reason": exit_reason,
-                            "entry_cvd_15m": pos.get("entry_cvd_15m", 0.0),
-                            "entry_vol_burst": pos.get("entry_vol_burst", 0.0),
-                            "entry_oi_pct": pos.get("entry_oi_pct", 0.0),
-                            "entry_imbalance": pos.get("entry_imbalance", 0.0),
-                            "entry_spread_bps": pos.get("entry_spread_bps", 0.0),
-                            "entry_depth_usd": pos.get("entry_depth_usd", 0.0),
-                        },
-                    )
+                    append_csv(TRADES_CSV, trade_fields, {
+                        "entry_ist": pos["entry_ist"], "exit_ist": now_ist_str, "session": pos.get("session", session_tag),
+                        "side": "LONG" if side == 1 else "SHORT", "pillars": pos["pillars"],
+                        "entry_px": round(entry_px, 2), "exit_px": round(exit_px, 2), "hold_min": round(hold_min, 1),
+                        "max_favor_pct": round(max_fav_pct_val, 3), "max_adverse_pct": round(max_adv_pct_val, 3),
+                        "max_favor_r": round(pos["max_favor_pct"] / INIT_SL_PCT, 2), "max_adverse_r": round(-(pos["max_adverse_pct"] / INIT_SL_PCT), 2),
+                        "r_multiple": round(raw_r, 2), "pnl_inr": round(pnl_inr, 1), "equity_inr": round(state["equity_inr"], 1), "exit_reason": exit_reason,
+                        "entry_cvd_15m": pos.get("entry_cvd_15m", 0.0), "entry_vol_burst": pos.get("entry_vol_burst", 0.0), "entry_oi_pct": pos.get("entry_oi_pct", 0.0),
+                        "entry_imbalance": pos.get("entry_imbalance", 0.0), "entry_spread_bps": pos.get("entry_spread_bps", 0.0), "entry_depth_usd": pos.get("entry_depth_usd", 0.0),
+                    })
 
                     win_pct = (state["wins_count"] / max(state["trades_count"], 1)) * 100.0
                     side_txt = "LONG" if side == 1 else "SHORT"
-                    exit_msg = (
-                        "EXIT (" + exit_reason + ") | " + side_txt + "\n"
-                        + "Entry: $" + str(round(entry_px, 2)) + " -> Exit: $" + str(round(exit_px, 2))
-                        + " | Hold: " + str(int(hold_min)) + "m\n"
-                        + "Fav/Adv: +" + str(round(max_fav_pct_val, 2)) + "% / -" + str(round(max_adv_pct_val, 2)) + "%\n"
-                        + "Result: " + str(round(raw_r, 2)) + "R (" + str(int(pnl_inr)) + " INR)"
-                        + " | Equity: " + str(int(state["equity_inr"])) + " INR\n"
-                        + "Trades: " + str(state["trades_count"]) + " | Win%: " + str(round(win_pct, 1))
-                        + "% | Cum R: " + str(round(state["cum_r"], 2)) + "R"
-                    )
+                    exit_msg = "EXIT (" + exit_reason + ") | " + side_txt + " | Entry $" + str(round(entry_px, 2)) + " -> Exit $" + str(round(exit_px, 2)) + " | Hold " + str(int(hold_min)) + "m | Fav/Adv +" + str(round(max_fav_pct_val, 2)) + "%/-" + str(round(max_adv_pct_val, 2)) + "% | Res " + str(round(raw_r, 2)) + "R (" + str(int(pnl_inr)) + " INR) | Eq " + str(int(state["equity_inr"])) + " INR | Win " + str(round(win_pct, 1)) + "% | CumR " + str(round(state["cum_r"], 2)) + "R"
                     send_telegram(exit_msg)
                     state["open_trade"] = None
                 save_state(state)
@@ -465,27 +400,50 @@ def run_loop():
                             risk_inr = state["equity_inr"] * RISK_PER_TRADE_PCT
                             pos_inr = (risk_inr / INIT_SL_PCT) / DEFAULT_LEVERAGE
                             state["open_trade"] = {
-                                "side": sig,
-                                "pillars": pillars,
-                                "session": session_tag,
-                                "entry_px": curr_px,
-                                "sl_px": sl_px,
-                                "best_px": curr_px,
-                                "worst_px": curr_px,
-                                "max_favor_pct": 0.0,
-                                "max_adverse_pct": 0.0,
-                                "entry_epoch": time.time(),
-                                "entry_ist": now_ist_str,
-                                "entry_cvd_15m": round(cvd_15m, 0),
-                                "entry_vol_burst": round(vol_burst, 2),
-                                "entry_oi_pct": round(book["oi_pct"], 3),
-                                "entry_imbalance": round(imbalance, 3),
-                                "entry_spread_bps": round(spread_bps, 2),
-                                "entry_depth_usd": round(depth_usd, 0),
+                                "side": sig, "pillars": pillars, "session": session_tag,
+                                "entry_px": curr_px, "sl_px": sl_px, "best_px": curr_px, "worst_px": curr_px,
+                                "max_favor_pct": 0.0, "max_adverse_pct": 0.0,
+                                "entry_epoch": time.time(), "entry_ist": now_ist_str,
+                                "entry_cvd_15m": round(cvd_15m, 0), "entry_vol_burst": round(vol_burst, 2), "entry_oi_pct": round(book["oi_pct"], 3),
+                                "entry_imbalance": round(imbalance, 3), "entry_spread_bps": round(spread_bps, 2), "entry_depth_usd": round(depth_usd, 0),
                             }
                             save_state(state)
                             action_taken = "ENTERED_PAPER"
                             side_badge = "LONG" if sig == 1 else "SHORT"
-                            entry_msg = (
-                                side_badge + " | " + now_ist_str + " [" + session_tag + "]\n"
-                              
+                            entry_msg = side_badge + " | " + now_ist_str + " [" + session_tag + "] | Reason " + str(pillars) + "/4 | CVD $" + str(int(cvd_15m)) + " | Burst " + str(round(vol_burst, 1)) + "x | OI " + str(round(book["oi_pct"], 2)) + "% | Book $" + str(int(depth_usd)) + " | Imb " + str(round(imbalance, 2)) + " | Sprd " + str(round(spread_bps, 1)) + "bps | Entry $" + str(round(curr_px, 2)) + " | SL $" + str(round(sl_px, 2)) + " | Risk " + str(int(risk_inr)) + " INR -> Pos " + str(int(pos_inr)) + " INR"
+                            send_telegram(entry_msg)
+                        else:
+                            action_taken = "BLOCKED_" + book_reason
+
+                    append_csv(SIGNALS_CSV, signal_fields, {
+                        "ts_ist": now_ist_str, "ts_utc": now_utc_str, "session": session_tag,
+                        "side": "LONG" if sig == 1 else "SHORT", "pillars": pillars,
+                        "price": round(curr_px, 2), "mark_px": round(book["mark_px"], 2),
+                        "cvd_15m": round(cvd_15m, 0), "vol_burst": round(vol_burst, 2), "oi_pct": round(book["oi_pct"], 3),
+                        "funding_rate": book["funding_rate"], "taker_delta_usd": round(book["taker_delta_usd"], 0),
+                        "vwap_dist_pct": ctx.get("vwap_dist_pct", 0.0), "hi60_dist_pct": ctx.get("hi60_dist_pct", 0.0), "lo60_dist_pct": ctx.get("lo60_dist_pct", 0.0),
+                        "book_ok": book_ok, "book_reason": book_reason,
+                        "bid_depth_20_usd": round(bid_d, 0), "ask_depth_20_usd": round(ask_d, 0), "total_depth_20_usd": round(depth_usd, 0),
+                        "book_imbalance": round(imbalance, 3), "spread_bps": round(spread_bps, 2), "action_taken": action_taken,
+                    })
+
+            if poll_idx % TICK_LOG_EVERY_N_POLLS == 0:
+                append_jsonl(TICKS_JSONL, {
+                    "t": round(book["ts"], 2), "ist": now_ist_str, "sess": session_tag,
+                    "px": round(curr_px, 2), "mark": round(book["mark_px"], 2),
+                    "cvd15": round(cvd_15m, 0), "burst": round(vol_burst, 2), "oi": round(book["oi_pct"], 3),
+                    "tdelta": round(book["taker_delta_usd"], 0), "imb": round(imbalance, 3), "sprd": round(spread_bps, 2),
+                    "depth": round(depth_usd, 0), "bok": book_ok, "breas": book_reason,
+                    "in_pos": bool(state.get("open_trade")),
+                    "fav_pct": round(live_favor_pct * 100.0, 3) if pos else None,
+                    "adv_pct": round(live_adverse_pct * 100.0, 3) if pos else None,
+                })
+
+        except Exception as e:
+            print("Loop error:", e)
+
+        time.sleep(POLL_INTERVAL_SEC)
+
+
+if __name__ == "__main__":
+    run_loop()
