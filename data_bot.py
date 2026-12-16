@@ -50,6 +50,7 @@ LATEST_STATS = {
     "last_oi_eth": 0.0,
     "last_oi_regime": "NEUTRAL",
     "last_spread_bps": 0.0,
+    "last_error": "none",
 }
 
 
@@ -86,7 +87,7 @@ class HealthHandler(BaseHTTPRequestHandler):
             e_cnt = count_lines(EVENTS_CSV)
             c_kb = round(os.path.getsize(CANDLES_5M_CSV) / 1024.0, 1) if os.path.exists(CANDLES_5M_CSV) else 0.0
             e_kb = round(os.path.getsize(EVENTS_CSV) / 1024.0, 1) if os.path.exists(EVENTS_CSV) else 0.0
-            html = "<html><body style='font-family:sans-serif;padding:20px;'><h2>ETH 5m Smart-Money Collector</h2><p>Last 5m Candle: " + str(LATEST_STATS["last_ist"]) + " | Close: $" + str(LATEST_STATS["last_close"]) + " | Regime: " + str(LATEST_STATS["last_oi_regime"]) + "</p><p><b>5m Candles Logged:</b> " + str(c_cnt) + " (" + str(c_kb) + " KB) - <a href='/download/candles_5m_log.csv'>Download 5m CSV</a></p><p><b>Market Shock Events:</b> " + str(e_cnt) + " (" + str(e_kb) + " KB) - <a href='/download/events_log.csv'>Download Events CSV</a></p><p><a href='/status'>View Live JSON Status</a></p></body></html>"
+            html = "<html><body style='font-family:sans-serif;padding:20px;'><h2>ETH 5m Smart-Money Collector</h2><p>Last 5m Candle: " + str(LATEST_STATS["last_ist"]) + " | Close: $" + str(LATEST_STATS["last_close"]) + " | Regime: " + str(LATEST_STATS["last_oi_regime"]) + "</p><p><b>5m Candles Logged:</b> " + str(c_cnt) + " (" + str(c_kb) + " KB) - <a href='/download/candles_5m_log.csv'>Download 5m CSV</a></p><p><b>Market Shock Events:</b> " + str(e_cnt) + " (" + str(e_kb) + " KB) - <a href='/download/events_log.csv'>Download Events CSV</a></p><p>Status: " + str(LATEST_STATS["status"]) + " | Last Error: " + str(LATEST_STATS["last_error"]) + "</p></body></html>"
             self.wfile.write(html.encode("utf-8"))
             return
 
@@ -110,9 +111,10 @@ class HealthHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.end_headers()
         payload = {
-            "status": "ok",
+            "status": LATEST_STATS["status"],
             "candles_5m_logged": count_lines(CANDLES_5M_CSV),
             "events_logged": count_lines(EVENTS_CSV),
+            "last_error": LATEST_STATS["last_error"],
             "ts_utc": datetime.now(timezone.utc).isoformat(),
         }
         self.wfile.write(json.dumps(payload).encode("utf-8"))
@@ -135,6 +137,30 @@ def send_telegram(msg: str):
         data = urllib.parse.urlencode({"chat_id": TELEGRAM_CHAT_ID, "text": msg}).encode("utf-8")
         req = urllib.request.Request(url, data=data, method="POST")
         with urllib.request.urlopen(req, timeout=8) as resp:
+            resp.read()
+    except Exception:
+        pass
+
+
+def send_telegram_file(filepath: str, caption: str):
+    if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID or not os.path.exists(filepath):
+        return
+    try:
+        boundary = "----WebKitFormBoundary7MA4YWxkTrZu0gW"
+        filename = os.path.basename(filepath)
+        with open(filepath, "rb") as f:
+            file_bytes = f.read()
+        parts = []
+        parts.append(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n" + TELEGRAM_CHAT_ID + "\r\n").encode("utf-8"))
+        parts.append(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\n" + caption + "\r\n").encode("utf-8"))
+        parts.append(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"document\"; filename=\"" + filename + "\"\r\nContent-Type: text/csv\r\n\r\n").encode("utf-8"))
+        parts.append(file_bytes)
+        parts.append(("\r\n--" + boundary + "--\r\n").encode("utf-8"))
+        body = b"".join(parts)
+        url = "https://api.telegram.org/bot" + TELEGRAM_TOKEN + "/sendDocument"
+        req = urllib.request.Request(url, data=body, method="POST")
+        req.add_header("Content-Type", "multipart/form-data; boundary=" + boundary)
+        with urllib.request.urlopen(req, timeout=15) as resp:
             resp.read()
     except Exception:
         pass
@@ -251,7 +277,6 @@ def fetch_derivatives_metrics(spot_px: float):
             if "418" in err_s or "429" in err_s or "451" in err_s or "403" in err_s:
                 API_STATE["fapi_skip_until"] = now_ep + 1800.0
 
-    # Fallback to OKX global perpetual OI & funding if Binance Futures is restricted
     if res["oi_eth"] <= 0:
         try:
             okx_oi = http_get_json("https://www.okx.com/api/v5/public/open-interest?instType=SWAP&instId=" + SYMBOL_OKX, timeout=5)
@@ -394,7 +419,6 @@ def run_loop():
     prev_oi_eth = None
     last_heartbeat_epoch = time.time()
 
-    # Intra-5m accumulators
     acc_spoof_pulls = 0
     acc_imb5 = []
     acc_imb20 = []
@@ -421,7 +445,8 @@ def run_loop():
 
     event_fields = ["ts_ist", "session", "event_type", "price", "metric_1", "metric_2", "detail"]
 
-    send_telegram("5m Smart-Money Collector started | Clean 5m candles + Market Shock Events active")
+    print("Starting 5m Smart-Money Collector loop...", flush=True)
+    send_telegram("5m Smart-Money Collector v2 started | Instant logging + 6h CSV backup active")
 
     while True:
         try:
@@ -438,7 +463,6 @@ def run_loop():
             forming = candles[-1]
             ob = analyze_orderbook(book_snapshots, book, forming["quote_vol_usd"])
 
-            # Update intra-5m stats
             if ob["spoof_detected"]:
                 acc_spoof_pulls += 1
                 log_shock_event("WHALE_SPOOF", now_ist_str, session_tag, forming["close"], ob["max_bid_usd"], ob["max_ask_usd"], "Orderbook wall pulled before fill", event_fields)
@@ -449,21 +473,17 @@ def run_loop():
             acc_peak_bid_wall = max(acc_peak_bid_wall, ob["max_bid_usd"])
             acc_peak_ask_wall = max(acc_peak_ask_wall, ob["max_ask_usd"])
 
-            # Check live intra-5m shocks
             if abs(forming["net_delta_usd"]) >= DELTA_SURGE_5M_USD:
                 log_shock_event("DELTA_SURGE_5M", now_ist_str, session_tag, forming["close"], forming["net_delta_usd"], forming["quote_vol_usd"], "Heavy aggressive taker flow in 5m", event_fields)
 
             if not ob["book_ok"] and ob["book_reason"] in ("WIDE_SPREAD", "THIN_BOOK"):
                 log_shock_event(ob["book_reason"], now_ist_str, session_tag, forming["close"], ob["spread_bps"], ob["tot_d20"], "Liquidity stress detected", event_fields)
 
-            # Log completed 5m candle (candles[-2])
             if len(candles) >= 52:
                 closed = candles[-2]
                 closed_ms = closed["open_time"]
 
-                if last_logged_5m_ms is None:
-                    last_logged_5m_ms = closed_ms
-                elif closed_ms != last_logged_5m_ms:
+                if closed_ms != last_logged_5m_ms:
                     last_logged_5m_ms = closed_ms
 
                     o, h, l, c = closed["open"], closed["high"], closed["low"], closed["close"]
@@ -601,8 +621,10 @@ def run_loop():
                     LATEST_STATS["last_oi_eth"] = round(curr_oi, 2)
                     LATEST_STATS["last_oi_regime"] = oi_regime
                     LATEST_STATS["last_spread_bps"] = round(ob["spread_bps"], 2)
+                    LATEST_STATS["last_error"] = "none"
 
-                    # Reset intra-5m accumulators
+                    print("Logged 5m candle:", candle_close_ist, "Close:", round(c, 2), "OI_src:", deriv["oi_source"], flush=True)
+
                     acc_spoof_pulls = 0
                     acc_imb5 = []
                     acc_imb20 = []
@@ -614,11 +636,15 @@ def run_loop():
                 last_heartbeat_epoch = time.time()
                 c_cnt = count_lines(CANDLES_5M_CSV)
                 e_cnt = count_lines(EVENTS_CSV)
-                send_telegram("5m Collector Heartbeat | 5m Candles: " + str(c_cnt) + " | Shock Events: " + str(e_cnt) + " | ETH $" + str(round(forming["close"], 2)))
+                cap = "6h Backup | 5m Candles: " + str(c_cnt) + " | Shock Events: " + str(e_cnt) + " | ETH $" + str(round(forming["close"], 2))
+                send_telegram_file(CANDLES_5M_CSV, cap)
 
         except Exception as e:
-            print("Loop error:", e)
-            if "418" in str(e) or "429" in str(e):
+            err_msg = str(e)
+            LATEST_STATS["status"] = "error"
+            LATEST_STATS["last_error"] = err_msg
+            print("Loop error:", err_msg, flush=True)
+            if "418" in err_msg or "429" in err_msg:
                 time.sleep(300)
 
         time.sleep(POLL_INTERVAL_SEC)
