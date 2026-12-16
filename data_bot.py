@@ -12,7 +12,7 @@ import urllib.request
 SYMBOL_BINANCE_SPOT = "ETHUSDT"
 SYMBOL_DELTA = "ETHUSD"
 
-POLL_INTERVAL_SEC = 5
+POLL_INTERVAL_SEC = 15
 MAX_HOLD_MINUTES = 480
 TICK_LOG_EVERY_N_POLLS = 1
 
@@ -129,7 +129,7 @@ def get_session_tag(now_utc: datetime) -> str:
 
 
 def fetch_spot_klines_1m(limit: int = 70):
-    url = "https://api.binance.com/api/v3/klines?symbol=" + SYMBOL_BINANCE_SPOT + "&interval=1m&limit=" + str(limit)
+    url = "https://data-api.binance.vision/api/v3/klines?symbol=" + SYMBOL_BINANCE_SPOT + "&interval=1m&limit=" + str(limit)
     raw = http_get_json(url)
     candles = []
     for k in raw:
@@ -142,8 +142,8 @@ def fetch_spot_klines_1m(limit: int = 70):
 
 
 def fetch_orderbook_and_trades():
-    depth = http_get_json("https://api.binance.com/api/v3/depth?symbol=" + SYMBOL_BINANCE_SPOT + "&limit=20")
-    trades = http_get_json("https://api.binance.com/api/v3/trades?symbol=" + SYMBOL_BINANCE_SPOT + "&limit=200")
+    depth = http_get_json("https://data-api.binance.vision/api/v3/depth?symbol=" + SYMBOL_BINANCE_SPOT + "&limit=20")
+    trades = http_get_json("https://data-api.binance.vision/api/v3/trades?symbol=" + SYMBOL_BINANCE_SPOT + "&limit=200")
 
     bids = [(float(p), float(q)) for p, q in depth.get("bids", [])]
     asks = [(float(p), float(q)) for p, q in depth.get("asks", [])]
@@ -441,7 +441,9 @@ def run_loop():
 
         except Exception as e:
             print("Loop error:", e)
-
+            if "418" in str(e) or "429" in str(e):
+                time.sleep(300)
+                           
         time.sleep(POLL_INTERVAL_SEC)
 
 
